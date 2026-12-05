@@ -1,126 +1,145 @@
 ﻿#define _CRT_SECURE_NO_WARNINGS
+
+#include <iso646.h>
 #include <locale.h>
 #include <math.h>
 #include <stdio.h>
-#include <iso646.h>
+#include <string.h>
 
+int read_measurement(FILE* fail_vh, double* x);
 double calculate_q(double x);
+int determine_state(double q, double niz_gr, double verh_gr);
 
 int main(void)
 {
-    int had_input_error = 0;
-    int read_status;
-    int has_measurement = 0;
+    int error_input = 0;
+    int status;
+    int poln = 0;
+
+    double baz_q;
+    double otklon_pct;
+    double niz_gr;
+    double verh_gr;
+    double x;
+    double q;
+
+    char sost[50];
+
+    FILE* fail_vh;
+    FILE* fail_vyh;
 
     setlocale(LC_CTYPE, "RUS");
 
+    printf("Программа мониторинга реактора: контроль расхода охлаждающей жидкости.\n");
     printf("Состояние программы: ИНИЦИАЛИЗАЦИЯ.\n");
     printf("Настройте параметры контроля.\n");
 
-    double q0; //48.0
     printf("Введите базовое значение Q0: ");
-    scanf("%lf", &q0);
+    scanf("%lf", &baz_q);
 
-    double deviation_percent; //10.0
     printf("Введите допустимое отклонение в процентах: ");
-    scanf("%lf", &deviation_percent);
+    scanf("%lf", &otklon_pct);
+    
 
-    double q_lower_limit;
-    double q_upper_limit;
+    niz_gr = baz_q * (1.0 - otklon_pct / 100.0);
+    verh_gr = baz_q * (1.0 + otklon_pct / 100.0);
 
-    q_lower_limit = q0 * (1.0 - deviation_percent / 100.0);
-    q_upper_limit = q0 * (1.0 + deviation_percent / 100.0);
-
-    const char* input_file_name = "input.txt";
-    FILE* input_file = fopen(input_file_name, "r");
-
-    if (input_file == NULL) {
-        printf("Ошибка: не удалось открыть файл %s.\n", input_file_name);
+    fail_vh = fopen("input.txt", "r");
+    if (fail_vh == NULL) {
+        printf("Ошибка: не удалось открыть файл input.txt.\n");
         return 1;
     }
 
-    const char* output_file_name = "results.txt";
-    FILE* output_file = fopen(output_file_name, "w");
-
-    if (output_file == NULL) {
-        printf("Ошибка: не удалось создать файл %s.\n", output_file_name);
-        fclose(input_file);
+    fail_vyh = fopen("results.txt", "w");
+    if (fail_vyh == NULL) {
+        printf("Ошибка: не удалось создать файл results.txt.\n");
+        fclose(fail_vh);
         return 1;
     }
 
     printf("\nСостояние программы: РАБОТА.\n");
-    printf("Границы Q: от %.2f до %.2f.\n\n",
-        q_lower_limit, q_upper_limit);
+    printf("Границы Q: от %.2f до %.2f.\n\n", niz_gr, verh_gr);
 
-    fprintf(output_file,
-        "Параметры контроля: Q0 = %.2f, отклонение = %.2f%%, "
-        "границы Q = [%.2f; %.2f].\n\n",
-        q0, deviation_percent,
-        q_lower_limit, q_upper_limit);
+    fprintf(fail_vyh, "Параметры контроля: Q0 = %.2f, отклонение = %.2f%%, границы Q = [%.2f; %.2f].\n\n", baz_q, otklon_pct, niz_gr, verh_gr);
 
-    double x;
+    while (1) {
+        status = read_measurement(fail_vh, &x);
 
-    while ((read_status = fscanf(input_file, "%lf", &x)) == 1) {
-        double q;
-        const char* state;
+        if (status == 0) {
+            break;
+        }
 
-        has_measurement = 1;
+        if (status == -1) {
+            printf("Ошибка: в файле встретилась некорректная запись.\n");
+            fprintf(fail_vyh,
+                "Ошибка: в файле встретилась некорректная запись.\n");
+            error_input = 1;
+            break;
+        }
+
+        poln = 1;
 
         if (x < 5.0 or x > 80.0) {
             printf("Измерение пропущено: X должно быть в диапазоне 5–80.\n");
-            fprintf(output_file,
+            fprintf(fail_vyh,
                 "Измерение пропущено: X должно быть в диапазоне 5–80.\n");
-            had_input_error = 1;
+            error_input = 1;
             continue;
         }
 
         if (x <= 28.0) {
-            printf("Измерение X = %.2f пропущено: формула не определена при X ≤ 28.\n",
-                x);
-            fprintf(output_file,
-                "Измерение X = %.2f пропущено: формула не определена при X ≤ 28.\n",
-                x);
-            had_input_error = 1;
+            printf("Измерение X = %.2f пропущено: формула не определена при X ≤ 28.\n", x);
+            fprintf(fail_vyh,
+                "Измерение X = %.2f пропущено: формула не определена при X ≤ 28.\n", x);
+            error_input = 1;
             continue;
         }
 
         q = calculate_q(x);
 
-        if (q >= q_lower_limit and q <= q_upper_limit) {
-            state = "НОРМА";
+        if (determine_state(q, niz_gr, verh_gr) == 1) {
+            strcpy(sost, "НОРМА");
         }
         else {
-            state = "ПРЕДУПРЕЖДЕНИЕ";
+            strcpy(sost, "ПРЕДУПРЕЖДЕНИЕ");
         }
 
-        printf("Показание: X = %.2f, Q = %.2f, состояние: %s.\n",
-            x, q, state);
-        fprintf(output_file,
-            "Показание: X = %.2f, Q = %.2f, состояние: %s.\n",
-            x, q, state);
+        printf("Показание: X = %.2f, Q = %.2f, состояние: %s.\n", x, q, sost);
+        fprintf(fail_vyh,
+            "Показание: X = %.2f, Q = %.2f, состояние: %s.\n", x, q, sost);
     }
 
-    if (read_status == 0) {
-        printf("Ошибка: в файле встретилось не число.\n");
-        fprintf(output_file,
-            "Ошибка: в файле встретилось не число.\n");
-        had_input_error = 1;
-    }
-    else if (has_measurement == 0) {
-        printf("Ошибка: файл %s пуст.\n", input_file_name);
-        fprintf(output_file, "Ошибка: файл %s пуст.\n", input_file_name);
-        had_input_error = 1;
+    if (status == 0 and not poln) {
+        printf("Ошибка: файл input.txt пуст.\n");
+        fprintf(fail_vyh, "Ошибка: файл input.txt пуст.\n");
+        error_input = 1;
     }
 
-    printf("Состояние программы: КОНЕЦ. Результаты записаны в %s.\n",
-        output_file_name);
-    fprintf(output_file, "Состояние программы: КОНЕЦ.\n");
+    printf("Состояние программы: КОНЕЦ. Результаты записаны в results.txt.\n");
+    fprintf(fail_vyh, "Состояние программы: КОНЕЦ.\n");
 
-    fclose(input_file);
-    fclose(output_file);
+    fclose(fail_vh);
+    fclose(fail_vyh);
 
-    if (had_input_error) {
+    if (error_input) {
         return 1;
+    }
+    else {
+        return 0;
+    }
+}
+
+int read_measurement(FILE* fail_vh, double* x)
+{
+    int result;
+
+    result = fscanf(fail_vh, "%lf", x);
+
+    if (result == 1) {
+        return 1;
+    }
+    else if (result == 0) {
+        return -1;
     }
     else {
         return 0;
@@ -137,5 +156,15 @@ double calculate_q(double x)
     }
     else {
         return 5.0 * sqrt(x - 54.0) + 58.0;
+    }
+}
+
+int determine_state(double q, double niz_gr, double verh_gr)
+{
+    if (q >= niz_gr and q <= verh_gr) {
+        return 1;
+    }
+    else {
+        return 0;
     }
 }
