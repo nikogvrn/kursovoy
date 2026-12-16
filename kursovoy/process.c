@@ -1,38 +1,56 @@
 ﻿#define _CRT_SECURE_NO_WARNINGS
+
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "process.h"
 
-//Запрашивает параметры контроля.
-void read_control_params(double* baz_q, double* otklon_pct)
+// Запрашивает параметры контроля и возвращает их структурой.
+ControlParams read_control_params(void)
 {
+    ControlParams params = { 48.0, 10.0 };
+
     printf("Введите базовое значение Q0: ");
-    scanf("%lf", baz_q);
+    scanf("%lf", &params.baz_q);
 
     printf("Введите допустимое отклонение в процентах: ");
-    scanf("%lf", otklon_pct);
+    scanf("%lf", &params.otklon_pct);
+
+    return params;
 }
 
-//Читает одно число из входного файла.
+// Читает одно число из входного потока.
 ReadStatus read_measurement(FILE* fail_vh, double* x)
 {
     int result;
+    int character;
 
     result = fscanf(fail_vh, "%lf", x);
 
     if (result == 1) {
         return READ_OK;
     }
-    else if (result == 0 || ferror(fail_vh)) {
-        return READ_ERROR;
-    }
-    else {
+
+    if (result == EOF) {
+        if (ferror(fail_vh)) {
+            return READ_IO_ERROR;
+        }
+
         return READ_EOF;
     }
+
+    while ((character = fgetc(fail_vh)) != '\n' &&
+        character != EOF) {
+    }
+
+    if (ferror(fail_vh)) {
+        return READ_IO_ERROR;
+    }
+
+    return READ_ERROR;
 }
 
-//Вычисляет Q(X) по формуле
+// Вычисляет Q(X) по формуле задания.
 double calculate_q(double x)
 {
     if (x < 30.0) {
@@ -46,7 +64,7 @@ double calculate_q(double x)
     }
 }
 
-//Определяет, находится ли Q в допустимых границах.
+// Определяет состояние Q относительно контрольных границ.
 ProcessState determine_state(double q, double niz_gr, double verh_gr)
 {
     if (q < niz_gr) {
@@ -60,62 +78,95 @@ ProcessState determine_state(double q, double niz_gr, double verh_gr)
     }
 }
 
-//Проверяет показание X, вычисляет Q и определяет состояние.
-MeasurementStatus process_measurement(
+// Проверяет X, рассчитывает Q и определяет состояние.
+MeasurementResult process_measurement(
     double x,
     double niz_gr,
-    double verh_gr,
-    double* q,
-    ProcessState* sost_status
+    double verh_gr
 )
 {
+    MeasurementResult result;
+
+    result.measurement_status = MEASUREMENT_OUT_OF_RANGE;
+    result.q = 0.0;
+    result.sost_status = STATE_NORMAL;
+
     if (x < 5.0 || x > 80.0) {
-        return MEASUREMENT_OUT_OF_RANGE;
+        return result;
     }
 
     if (x <= 28.0) {
-        return MEASUREMENT_FORMULA_UNDEFINED;
+        result.measurement_status = MEASUREMENT_FORMULA_UNDEFINED;
+        return result;
     }
 
-    *q = calculate_q(x);
-    *sost_status = determine_state(*q, niz_gr, verh_gr);
+    result.q = calculate_q(x);
+    result.sost_status = determine_state(
+        result.q,
+        niz_gr,
+        verh_gr
+    );
+    result.measurement_status = MEASUREMENT_OK;
 
-    return MEASUREMENT_OK;
+    return result;
 }
 
-//Обрабатывает показания из input.txt и записывает результаты в results.txt.
-int process_file(double baz_q, double otklon_pct)
+// Обрабатывает input.txt или stdin и записывает результаты в файл.
+int process_file(
+    InputMode input_mode,
+    const char* input_file_name,
+    const char* output_file_name,
+    ControlParams params
+)
 {
     FILE* fail_vh;
     FILE* fail_vyh;
 
+    int close_input_file = 0;
     int error_input = 0;
     int poln = 0;
 
     ReadStatus status;
-    MeasurementStatus measurement_status;
-    ProcessState sost_status;
+    MeasurementResult result;
 
     double niz_gr;
     double verh_gr;
     double x;
-    double q;
 
     char sost[100];
 
-    niz_gr = baz_q * (1.0 - otklon_pct / 100.0);
-    verh_gr = baz_q * (1.0 + otklon_pct / 100.0);
+    niz_gr = params.baz_q *
+        (1.0 - params.otklon_pct / 100.0);
+    verh_gr = params.baz_q *
+        (1.0 + params.otklon_pct / 100.0);
 
-    fail_vh = fopen("input.txt", "r");
-    if (fail_vh == NULL) {
-        fprintf(stderr, "Ошибка: не удалось открыть файл input.txt.\n");
-        return 1;
+    if (input_mode == INPUT_FROM_STDIN) {
+        fail_vh = stdin;
+        printf("Введите измерения по одному на строку.\n");
+        printf("Для завершения нажмите Ctrl+Z, затем Enter.\n");
+    }
+    else {
+        fail_vh = fopen(input_file_name, "r");
+
+        if (fail_vh == NULL) {
+            fprintf(stderr, "Ошибка: не удалось открыть файл %s.\n",
+                input_file_name);
+            return 1;
+        }
+
+        close_input_file = 1;
     }
 
-    fail_vyh = fopen("results.txt", "w");
+    fail_vyh = fopen(output_file_name, "w");
+
     if (fail_vyh == NULL) {
-        fprintf(stderr, "Ошибка: не удалось создать файл results.txt.\n");
-        fclose(fail_vh);
+        fprintf(stderr, "Ошибка: не удалось создать файл %s.\n",
+            output_file_name);
+
+        if (close_input_file) {
+            fclose(fail_vh);
+        }
+
         return 1;
     }
 
@@ -125,7 +176,10 @@ int process_file(double baz_q, double otklon_pct)
     fprintf(fail_vyh,
         "Параметры контроля: Q0 = %.2f, отклонение = %.2f%%, "
         "границы Q = [%.2f; %.2f].\n\n",
-        baz_q, otklon_pct, niz_gr, verh_gr);
+        params.baz_q,
+        params.otklon_pct,
+        niz_gr,
+        verh_gr);
 
     while (1) {
         status = read_measurement(fail_vh, &x);
@@ -134,23 +188,27 @@ int process_file(double baz_q, double otklon_pct)
             break;
         }
 
-        if (status == READ_ERROR) {
-            fprintf(stderr,
-                "Ошибка: во входном файле некорректная запись "
-                "или ошибка чтения.\n");
-            fprintf(fail_vyh,
-                "Ошибка: некорректная запись или ошибка чтения.\n");
+        if (status == READ_IO_ERROR) {
+            fprintf(stderr, "Ошибка чтения входного потока.\n");
+            fprintf(fail_vyh, "Ошибка чтения входного потока.\n");
             error_input = 1;
             break;
         }
 
         poln = 1;
 
-        measurement_status = process_measurement(
-            x, niz_gr, verh_gr, &q, &sost_status
-        );
+        if (status == READ_ERROR) {
+            fprintf(stderr,
+                "Ошибка: некорректная запись пропущена.\n");
+            fprintf(fail_vyh,
+                "Ошибка: некорректная запись пропущена.\n");
+            error_input = 1;
+            continue;
+        }
 
-        if (measurement_status == MEASUREMENT_OUT_OF_RANGE) {
+        result = process_measurement(x, niz_gr, verh_gr);
+
+        if (result.measurement_status == MEASUREMENT_OUT_OF_RANGE) {
             fprintf(stderr,
                 "Ошибка: X = %.2f вне диапазона 5–80. "
                 "Показание пропущено.\n",
@@ -163,7 +221,8 @@ int process_file(double baz_q, double otklon_pct)
             continue;
         }
 
-        if (measurement_status == MEASUREMENT_FORMULA_UNDEFINED) {
+        if (result.measurement_status ==
+            MEASUREMENT_FORMULA_UNDEFINED) {
             fprintf(stderr,
                 "Ошибка: формула не определена для X = %.2f. "
                 "Показание пропущено.\n",
@@ -176,10 +235,10 @@ int process_file(double baz_q, double otklon_pct)
             continue;
         }
 
-        if (sost_status == STATE_NORMAL) {
+        if (result.sost_status == STATE_NORMAL) {
             strcpy(sost, "НОРМА");
         }
-        else if (sost_status == STATE_WARNING_LOW) {
+        else if (result.sost_status == STATE_WARNING_LOW) {
             snprintf(sost, sizeof(sost),
                 "ПРЕДУПРЕЖДЕНИЕ (Q ниже %.2f)", niz_gr);
         }
@@ -189,22 +248,29 @@ int process_file(double baz_q, double otklon_pct)
         }
 
         printf("Показание: X = %.2f, Q = %.2f, состояние: %s.\n",
-            x, q, sost);
+            x, result.q, sost);
         fprintf(fail_vyh,
             "Показание: X = %.2f, Q = %.2f, состояние: %s.\n",
-            x, q, sost);
+            x, result.q, sost);
     }
 
     if (status == READ_EOF && !poln) {
-        fprintf(stderr, "Ошибка: файл input.txt пуст.\n");
-        fprintf(fail_vyh, "Ошибка: файл input.txt пуст.\n");
+        fprintf(stderr, "Ошибка: входной источник пуст.\n");
+        fprintf(fail_vyh, "Ошибка: входной источник пуст.\n");
         error_input = 1;
     }
 
-    printf("Состояние программы: КОНЕЦ. Результаты записаны в results.txt.\n");
+    printf("Состояние программы: КОНЕЦ. Результаты записаны в %s.\n",
+        output_file_name);
     fprintf(fail_vyh, "Состояние программы: КОНЕЦ.\n");
 
-    fclose(fail_vh);
+    if (close_input_file) {
+        fclose(fail_vh);
+    }
+    else {
+        clearerr(stdin);
+    }
+
     fclose(fail_vyh);
 
     return error_input;

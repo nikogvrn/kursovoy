@@ -3,36 +3,72 @@
 #include <stdio.h>
 #include "process.h"
 
-int main()
+int main(void)
 {
-    setlocale(LC_CTYPE, "RUS");
-    int menu_punkt;
+    ControlParams params = { 48.0, 10.0 };
+
+    char input_file_name[100] = "input.txt";
+    char output_file_name[100] = "results.txt";
+
+    int menu_punkt = -1;
     int result;
 
-    double baz_q = 48.0;
-    double otklon_pct = 10.0;
+    setlocale(LC_CTYPE, "RUS");
 
-    printf("Программа мониторинга реактора: контроль расхода охлаждающей жидкости.\n");
-
-    menu_punkt = -1;
+    printf("Программа мониторинга реактора: "
+        "контроль расхода охлаждающей жидкости.\n");
 
     while (menu_punkt != 0) {
-        printf("\nГлавное меню:\n1 — задать параметры контроля\n2 — выполнить обработку input.txt\n0 — выход\nВыберите пункт: ");
+        printf("\nГлавное меню:\n");
+        printf("1 — задать параметры контроля\n");
+        printf("2 — задать имя входного файла\n");
+        printf("3 — задать имя выходного файла\n");
+        printf("4 — обработать входной файл\n");
+        printf("5 — обработать данные из stdin\n");
+        printf("0 — выход\n");
+        printf("Выберите пункт: ");
+
         scanf("%d", &menu_punkt);
 
         switch (menu_punkt) {
         case 1:
-            read_control_params(&baz_q, &otklon_pct);
+            params = read_control_params();
             break;
 
         case 2:
-            result = process_file(baz_q, otklon_pct);
+            printf("Введите имя входного файла: ");
+            scanf("%99s", input_file_name);
+            break;
+
+        case 3:
+            printf("Введите имя выходного файла: ");
+            scanf("%99s", output_file_name);
+            break;
+
+        case 4:
+            result = process_file(
+                INPUT_FROM_FILE,
+                input_file_name,
+                output_file_name,
+                params
+            );
 
             if (result != 0) {
                 fprintf(stderr, "Обработка завершилась с ошибками.\n");
             }
+            break;
 
-            menu_punkt = 0;
+        case 5:
+            result = process_file(
+                INPUT_FROM_STDIN,
+                input_file_name,
+                output_file_name,
+                params
+            );
+
+            if (result != 0) {
+                fprintf(stderr, "Обработка завершилась с ошибками.\n");
+            }
             break;
 
         case 0:
@@ -44,5 +80,6 @@ int main()
             break;
         }
     }
+
     return 0;
 }
