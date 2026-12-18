@@ -1,85 +1,106 @@
 ﻿#define _CRT_SECURE_NO_WARNINGS
-#include <locale.h>
+
 #include <stdio.h>
-#include "process.h"
+#include <locale.h>
+#include <math.h>
+#include <string.h>
+
+double calculate_q(double x)
+{
+    if (x < 30.0) {
+        return 3.0 * log(x - 30.0 + 2.0) + 10.0;
+    }
+    else if (x <= 55.0) {
+        return 2.0 * (x - 42.5) + 48.0;
+    }
+    else {
+        return 5.0 * sqrt(x - 55.0 + 1.0) + 58.0;
+    }
+}
 
 int main(void)
 {
-    ControlParams params = { 48.0, 10.0 };
+    double x;
+    double q;
 
-    char input_file_name[100] = "input.txt";
-    char output_file_name[100] = "results.txt";
+    double q0 = 48.0;
+    double allowed_deviation_percent = 10.0;
+    double q_lower_limit;
+    double q_upper_limit;
 
-    int menu_punkt = -1;
-    int result;
+    int consecutive_violations = 0;
+    char state[30];
 
     setlocale(LC_CTYPE, "RUS");
 
-    printf("Программа мониторинга реактора: "
-        "контроль расхода охлаждающей жидкости.\n");
+    q_lower_limit = q0 * (1.0 - allowed_deviation_percent / 100.0);
+    q_upper_limit = q0 * (1.0 + allowed_deviation_percent / 100.0);
 
-    while (menu_punkt != 0) {
-        printf("\nГлавное меню:\n");
-        printf("1 — задать параметры контроля\n");
-        printf("2 — задать имя входного файла\n");
-        printf("3 — задать имя выходного файла\n");
-        printf("4 — обработать входной файл\n");
-        printf("5 — обработать данные из stdin\n");
-        printf("0 — выход\n");
-        printf("Выберите пункт: ");
+    printf("Программа расчёта Q и базового контроля расхода "
+        "охлаждающей жидкости реактора.\n");
+    printf("Базовое значение Q0 = %.2f, допустимое отклонение = %.2f%%.\n",
+        q0, allowed_deviation_percent);
+    printf("Контрольные границы Q: от %.2f до %.2f.\n",
+        q_lower_limit, q_upper_limit);
+    printf("Для завершения введите 0.\n\n");
 
-        scanf("%d", &menu_punkt);
+    while (1) {
+        printf("Введите расход X от 5 до 80 л/мин: ");
 
-        switch (menu_punkt) {
-        case 1:
-            params = read_control_params();
-            break;
+        if (scanf("%lf", &x) != 1) {
+            printf("Ошибка: нужно ввести число.\n");
+            return 1;
+        }
 
-        case 2:
-            printf("Введите имя входного файла: ");
-            scanf("%99s", input_file_name);
-            break;
-
-        case 3:
-            printf("Введите имя выходного файла: ");
-            scanf("%99s", output_file_name);
-            break;
-
-        case 4:
-            result = process_file(
-                INPUT_FROM_FILE,
-                input_file_name,
-                output_file_name,
-                params
-            );
-
-            if (result != 0) {
-                fprintf(stderr, "Обработка завершилась с ошибками.\n");
-            }
-            break;
-
-        case 5:
-            result = process_file(
-                INPUT_FROM_STDIN,
-                input_file_name,
-                output_file_name,
-                params
-            );
-
-            if (result != 0) {
-                fprintf(stderr, "Обработка завершилась с ошибками.\n");
-            }
-            break;
-
-        case 0:
-            printf("Работа программы завершена.\n");
-            break;
-
-        default:
-            fprintf(stderr, "Ошибка: выберите пункт из меню.\n");
+        if (x == 0.0) {
             break;
         }
+
+        if (x < 5.0) {
+            printf("Ошибка: X должен быть в диапазоне от 5 до 80.\n\n");
+            consecutive_violations = 0;
+            continue;
+        }
+
+        if (x > 80.0) {
+            printf("Ошибка: X должен быть в диапазоне от 5 до 80.\n\n");
+            consecutive_violations = 0;
+            continue;
+        }
+
+        if (x <= 28.0) {
+            printf("По заданной формуле расчёт невозможен: требуется X > 28.\n\n");
+            consecutive_violations = 0;
+            continue;
+        }
+
+        q = calculate_q(x);
+
+        if (q < q_lower_limit) {
+            consecutive_violations++;
+        }
+        else if (q > q_upper_limit) {
+            consecutive_violations++;
+        }
+        else {
+            consecutive_violations = 0;
+        }
+
+        if (consecutive_violations == 0) {
+            strcpy(state, "НОРМА");
+        }
+        else if (consecutive_violations == 1) {
+            strcpy(state, "ПРЕДУПРЕЖДЕНИЕ");
+        }
+        else {
+            strcpy(state, "ТРЕВОГА");
+        }
+
+        printf("X = %.2f, Q(X) = %.2f, состояние: %s.\n\n",
+            x, q, state);
     }
+
+    printf("Состояние программы: КОНЕЦ.\n");
 
     return 0;
 }

@@ -18,13 +18,5 @@
     <ClCompile Include="Kursovoy.c">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
-    <ClCompile Include="process.c">
-      <Filter>Исходные файлы</Filter>
-    </ClCompile>
-  </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="process.h">
-      <Filter>Файлы заголовков</Filter>
-    </ClInclude>
   </ItemGroup>
 </Project>
