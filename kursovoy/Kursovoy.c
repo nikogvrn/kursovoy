@@ -3,7 +3,8 @@
 #include <stdio.h>
 #include "process.h"
 
-int main()
+/* Запускает меню программы и выбранный режим обработки. */
+int main(void)
 {
     ControlParams params = { 48.0, 10.0 };
     char input_file_name[100] = "input.txt";

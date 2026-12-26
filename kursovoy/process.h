@@ -1,5 +1,5 @@
-﻿#ifndef PROCESS_KT3_NORANGE_H
-#define PROCESS_KT3_NORANGE_H
+﻿#ifndef PROCESS_NEW_FIXED_H
+#define PROCESS_NEW_FIXED_H
 
 #include <stdio.h>
 
@@ -7,7 +7,8 @@ typedef enum {
     READ_OK,
     READ_EOF,
     READ_ERROR,
-    READ_IO_ERROR
+    READ_IO_ERROR,
+    READ_STOP
 } ReadStatus;
 
 typedef enum {

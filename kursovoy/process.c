@@ -25,8 +25,11 @@ ReadStatus read_measurement(FILE* input, double* x)
 
     result = fscanf(input, "%lf", x);
 
-    if (result == 1)
+    if (result == 1) {
+        if (*x == 0.0)
+            return READ_STOP;
         return READ_OK;
+    }
 
     if (result == EOF)
         return ferror(input) ? READ_IO_ERROR : READ_EOF;
@@ -37,7 +40,7 @@ ReadStatus read_measurement(FILE* input, double* x)
     return ferror(input) ? READ_IO_ERROR : READ_ERROR;
 }
 
-/* Вычисляет значение Q по формуле. */
+/* Вычисляет значение Q по формуле варианта 9. */
 double calculate_q(double x)
 {
     if (x < 30.0)
@@ -49,7 +52,7 @@ double calculate_q(double x)
     return 5.0 * sqrt(x - 54.0) + 58.0;
 }
 
-/* Определяет состояние Q относительно контрольных границ. */
+/* Определяет состояние Q относительно границ контроля. */
 ProcessState determine_state(double q, double niz_gr, double verh_gr)
 {
     if (q < niz_gr)
@@ -61,14 +64,17 @@ ProcessState determine_state(double q, double niz_gr, double verh_gr)
     return STATE_NORMAL;
 }
 
-/* Проверяет X, вычисляет Q и определяет состояние измерения. */
+/* Проверяет X, вычисляет Q и формирует результат измерения. */
 MeasurementResult process_measurement(double x, double niz_gr, double verh_gr)
 {
     MeasurementResult result;
 
-    result.measurement_status = MEASUREMENT_OK;
+    result.measurement_status = MEASUREMENT_OUT_OF_RANGE;
     result.q = 0.0;
     result.sost_status = STATE_NORMAL;
+
+    if (x < 5.0 || x > 80.0)
+        return result;
 
     if (x <= 28.0) {
         result.measurement_status = MEASUREMENT_FORMULA_UNDEFINED;
@@ -77,6 +83,7 @@ MeasurementResult process_measurement(double x, double niz_gr, double verh_gr)
 
     result.q = calculate_q(x);
     result.sost_status = determine_state(result.q, niz_gr, verh_gr);
+    result.measurement_status = MEASUREMENT_OK;
 
     return result;
 }
@@ -115,7 +122,7 @@ void report_error(FILE* output, const char* message)
         fprintf(output, "%s\n", message);
 }
 
-/* Открывает входной файл или выбирает стандартный поток stdin. */
+/* Открывает входной файл или выбирает stdin. */
 static FILE* open_input(InputMode input_mode, const char* input_file_name,
     int* need_close)
 {
@@ -128,7 +135,7 @@ static FILE* open_input(InputMode input_mode, const char* input_file_name,
     return fopen(input_file_name, "r");
 }
 
-/* Обрабатывает одно измерение и применяет правило двух выходов подряд. */
+/* Обрабатывает одно измерение и правило двух выходов подряд. */
 int process_one_measurement(FILE* output, double x, double niz_gr,
     double verh_gr, int* measurements_count, int* consecutive_out)
 {
@@ -138,6 +145,14 @@ int process_one_measurement(FILE* output, double x, double niz_gr,
     char message[200];
 
     result = process_measurement(x, niz_gr, verh_gr);
+
+    if (result.measurement_status == MEASUREMENT_OUT_OF_RANGE) {
+        snprintf(message, sizeof(message),
+            "Ошибка: X = %.2f вне диапазона 5–80. Показание пропущено.",
+            x);
+        report_error(output, message);
+        return 1;
+    }
 
     if (result.measurement_status == MEASUREMENT_FORMULA_UNDEFINED) {
         snprintf(message, sizeof(message),
@@ -175,7 +190,7 @@ int process_one_measurement(FILE* output, double x, double niz_gr,
     return 0;
 }
 
-/* Выводит информацию о начале обработки и границах контроля. */
+/* Выводит сведения о начале обработки. */
 static void print_start_info(FILE* output, ControlParams params,
     double niz_gr, double verh_gr)
 {
@@ -188,7 +203,7 @@ static void print_start_info(FILE* output, ControlParams params,
         params.baz_q, params.otklon_pct, niz_gr, verh_gr);
 }
 
-/* Выводит итог обработки и закрывает входной и выходной потоки. */
+/* Выводит итог и закрывает потоки. */
 static void finish_processing(FILE* input, FILE* output, int need_close,
     int measurements_count, const char* output_file_name)
 {
@@ -207,7 +222,7 @@ static void finish_processing(FILE* input, FILE* output, int need_close,
     fclose(output);
 }
 
-/* Организует последовательную обработку всего входного потока. */
+/* Организует потоковую обработку входного потока. */
 int process_file(InputMode input_mode, const char* input_file_name,
     const char* output_file_name, ControlParams params)
 {
@@ -249,7 +264,7 @@ int process_file(InputMode input_mode, const char* input_file_name,
     while (1) {
         status = read_measurement(input, &x);
 
-        if (status == READ_EOF)
+        if (status == READ_EOF || status == READ_STOP)
             break;
 
         if (status == READ_IO_ERROR) {
